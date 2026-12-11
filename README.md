@@ -1,505 +1,346 @@
-# RepairBharat 🔧
+# RepairBharat
 
-> **B2B repair-shop management platform for India** — multi-branch ERP, GST-compliant invoicing, real-time ticket tracking, technician management, and spare-parts inventory; packaged as a self-hosted Docker stack.
+> **Multi-role repair shop ERP & customer booking platform for India** — single-shop-first onboarding, expandable multi-branch support, GST-compliant invoicing (CGST/SGST & inter-state IGST), live QR ticket tracking, spare-parts inventory, and technician workflows packaged for Docker.
 
 ---
 
 ## Table of Contents
 
-1. [What it does](#what-it-does)
-2. [Architecture overview](#architecture-overview)
-3. [Tech stack](#tech-stack)
-4. [Project structure](#project-structure)
+1. [What It Does](#what-it-does)
+2. [Architecture Overview](#architecture-overview)
+3. [Tech Stack & Installed Packages](#tech-stack--installed-packages)
+4. [Project Structure](#project-structure)
 5. [Prerequisites](#prerequisites)
-6. [Quick start (development)](#quick-start-development)
-7. [Production deployment](#production-deployment)
-8. [Environment variables](#environment-variables)
-9. [API reference](#api-reference)
-10. [Frontend data layer](#frontend-data-layer)
-11. [Key configuration files](#key-configuration-files)
-12. [How to extend the system](#how-to-extend-the-system)
+6. [Quick Start (Docker Production / Local Stack)](#quick-start-docker-production--local-stack)
+7. [Local Development & Verification](#local-development--verification)
+8. [Environment Variables](#environment-variables)
+9. [API Reference](#api-reference)
+10. [Frontend Data & UI Layer](#frontend-data--ui-layer)
+11. [Key Configuration Files](#key-configuration-files)
+12. [Extending the System](#extending-the-system)
 
 ---
 
-## What it does
+## What It Does
 
-RepairBharat serves three user roles from a single login:
+RepairBharat serves three roles cleanly from one authentication flow:
 
-| Role | Key capabilities |
+| Role | Experience & Capabilities |
 |---|---|
-| **Shop Owner** | Create branches, manage technicians, create walk-in tickets, assign work, GST billing, analytics dashboard |
-| **Technician** | View repair queue, run diagnostics, advance pipeline stages, generate invoices |
-| **Customer** | Discover nearby workshops, book a repair, scan QR code to track live status |
-
-Notable features:
-- **Repair pipeline** — configurable stage progression (Received → Diagnosing → In Repair → Testing → Ready → Delivered)
-- **QR tracking** — every ticket gets a unique QR code; customers can track status without logging in at `/track/<ticket_number>`
-- **GST invoicing** — B2B-compliant CGST/SGST line items, GSTIN fields, PDF print view
-- **Analytics** — Recharts donut (status breakdown) + bar chart (revenue over time), technician performance table, low-stock alerts
-- **Notifications** — in-app bell for job assignments, stage changes, and join-request approvals
-- **Location-aware workshop discovery** — branches sorted by proximity using browser GPS
+| **Shop Owner** | Auto-bootstraps a ready-to-use default Organization + Branch at registration; manage walk-in & booked tickets, assign verified technicians, approve/reject technician join requests, adjust spare-parts inventory inline (`+1/-1`), generate B2B GST invoices (or standalone manual invoices), mark invoices Paid, export CSVs, review Recharts analytics, inspect tenant-scoped Audit Logs, and edit shop/branch details & GSTIN from Account Settings. Multi-branch expansion stays neatly tucked under a subtle **Add another branch** action. |
+| **Technician** | Registers independently without needing to know exact shop names upfront. Unlinked technicians see a unified **Find & Join a Repair Shop** search banner; once approved, they manage assigned/shop job queues, record diagnostics, capture standalone/ticket GST invoices, track estimated incentives, and update their skills/experience profile safely. |
+| **Customer** | Discovers nearby workshops sorted by real GPS Haversine proximity (plus cached OpenStreetMap/Google Places directory discovery), contacts workshops or books repairs directly (with quick-fill from their saved **Device Vault**), tracks live milestones via shareable QR pages (`/track/<ticket_number>`), cancels pre-repair bookings, and submits 1–5 star ratings/reviews that update branch ratings. |
 
 ---
 
-## Architecture overview
+## Architecture Overview
 
 ```
-┌──────────────────────────────────────────────────────┐
-│                   Docker Compose                      │
-│                                                       │
-│  ┌──────────────┐  ┌───────────────┐  ┌───────────┐  │
-│  │   Postgres   │  │  Django REST  │  │   Nginx   │  │
-│  │  (port 5432) │◄─│  (port 8000)  │◄─│  + React  │  │
-│  │  postgres:17 │  │  Django 6     │  │ (port 80) │  │
-│  └──────────────┘  └───────────────┘  └───────────┘  │
-│                           ▲                           │
-│                    WhiteNoise serves                  │
-│                    /static/ assets                    │
-└──────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────┐
+│                     Docker Compose                        │
+│                                                          │
+│  ┌──────────────┐   ┌────────────────┐   ┌────────────┐ │
+│  │  Postgres 17 │◄──│ Django 6 + DRF │◄──│   Nginx    │ │
+│  │ (127.0.0.1:  │   │  Gunicorn x3   │   │ + React 19 │ │
+│  │    5432)     │   │  (:8000 API)   │   │  (:8001)   │ │
+│  └──────────────┘   └────────────────┘   └────────────┘ │
+│                            │                             │
+│                 WhiteNoise (Brotli/gzip)                 │
+│                   serves /static/ assets                 │
+└──────────────────────────────────────────────────────────┘
 ```
 
-**Request flow (production):**
-1. Browser → Nginx (port 8001 by default, override with `PORT=`)
-2. Nginx serves pre-built React `dist/` for all non-API paths
-3. Nginx proxies `/api/*` and `/accounts/*` → Django Gunicorn (port 8000)
-4. Django queries Postgres; WhiteNoise serves `/static/` directly from disk
+### Key Architectural Patterns
 
-**Frontend data flow:**
-- `@tanstack/react-query` manages all server state with background polling, deduplication, and stale-while-revalidate
-- `useShopOwnerData()` / `useTechnicianData()` hooks in `src/hooks/useRepairData.js` centralise all queries for each dashboard
-- Forms use `react-hook-form` + `zod` — validated client-side before any network call
+- **Tenant-Scoped Security & Transactional Services**: Complex mutations (`accounts/services.py`, `repairs/services.py`, `billing/services.py`, `organizations/services.py`) run inside `@transaction.atomic` blocks with row-level inventory locking (`select_for_update`), strict role/organization ownership guards (`core/permissions.py`), and sanitized public tracking payloads.
+- **Single-Flight JWT Refresh**: The frontend Axios instance (`src/services/api.jsx`) stores both access and refresh tokens, transparently unwraps DRF `PageNumberPagination` responses for list queries (while preserving metadata via `fetchPaginated()`), and coordinates single-flight `/api/token/refresh/` retries on HTTP 401.
+- **Compile-Time Tailwind CSS v4 & PWA**: Styles are compiled at build time via `@tailwindcss/vite` (`src/index.css` `@theme` tokens) with valid offline PWA assets (`public/manifest.json`, `public/sw.js`, `public/icons/`).
+- **Modular Frontend**: Dashboards (`ShopOwnerDashboard`, `TechnicianDashboard`, `CustomerDashboard`) are thin orchestrators backed by React Query hooks (`src/hooks/useRepairData.js`), `react-hook-form` + `zod` validated forms, `@tanstack/react-table` v9 (`DataTable.jsx`), `recharts`, `date-fns`, `lucide-react`, and `react-qr-code`.
 
 ---
 
-## Tech stack
+## Tech Stack & Installed Packages
 
-### Backend
+### Backend (`backend/requirements.txt`)
 
 | Package | Version | Purpose |
 |---|---|---|
-| Django | 6.0.x | Web framework |
-| Django REST Framework | 3.17.x | REST API |
-| djangorestframework-simplejwt | 5.5.x | JWT auth (`/accounts/login/`, `/api/token/refresh/`) |
-| django-cors-headers | 4.9.x | CORS for dev proxy |
-| django-filter | ≥24.3 | Filterable querysets (`?status_code=`, `?branch=`, etc.) |
-| drf-spectacular | ≥0.28 | OpenAPI 3 schema + Swagger UI |
-| whitenoise[brotli] | ≥6.9 | Static file serving with Brotli/gzip compression |
-| psycopg2-binary | 2.9.x | PostgreSQL adapter |
-| gunicorn | 23.x | WSGI server |
+| Django | `6.0.5` | Web framework & ORM |
+| djangorestframework | `3.17.1` | REST API toolkit + built-in throttling |
+| djangorestframework-simplejwt | `5.5.1` | JWT authentication (60m access, 7d refresh) |
+| django-cors-headers | `4.9.0` | Explicit origin CORS allowlist |
+| django-filter | `>=24.3` | Declarative queryset filtering |
+| drf-spectacular | `>=0.28` | OpenAPI 3 schema + Swagger UI (`/api/docs/`) |
+| whitenoise[brotli] | `>=6.9` | Compressed static asset serving via `STORAGES` |
+| psycopg2-binary | `2.9.12` | PostgreSQL driver |
+| gunicorn | `23.0.0` | Production WSGI server |
+| requests | `>=2.32` | Fast2SMS dispatch & OpenStreetMap/Google workshop discovery |
 
-### Frontend
+### Frontend (`frontend/package.json`)
 
 | Package | Version | Purpose |
 |---|---|---|
-| React | 19 | UI framework |
-| Vite | 8 | Build tool (manual chunks for optimal splitting) |
-| `@tanstack/react-query` | v5 | Server state, caching, background polling |
-| `react-hook-form` | v7 | Forms — spread `{...register('field')}` |
-| `zod` + `@hookform/resolvers` | v3 | Schema validation (`z.coerce.number()` for numeric inputs) |
-| `recharts` | v2 | Charts — always wrapped in `<ResponsiveContainer>` |
-| `date-fns` | v4 | Date formatting (`format`, `parseISO`, `isValid`) |
-| `react-qr-code` | latest | QR code generation for ticket tracking links |
-| `lucide-react` | latest | Icon set (supplementary to Material Symbols) |
-| `react-hot-toast` | latest | Toast notifications |
-| `axios` | latest | HTTP client |
-| `react-router-dom` | v7 | Client-side routing |
+| `react` / `react-dom` | `^19.3.1` | UI runtime |
+| `vite` / `@vitejs/plugin-react` | `^8.3.4` / `^6.1.2` | Bundler & manual code splitting |
+| `tailwindcss` / `@tailwindcss/vite` | `^4.3.5` | Compile-time CSS tokens, animations & print rules |
+| `@tanstack/react-query` | `^5.105.1` | Server state caching & background sync |
+| `@tanstack/react-table` | `^9.3.1` | Headless sorting, search & pagination tables (`useTable`) |
+| `react-hook-form` + `@hookform/resolvers` | `^7.91.0` / `^7.0.1` | Forms with `useWatch` & `useFieldArray` |
+| `zod` | `^4.6.7` | Schema validation (`z.coerce.number()` for numeric inputs) |
+| `recharts` | `^3.10.1` | Analytics pie & bar charts inside `ResponsiveContainer` |
+| `lucide-react` | `^1.66.0` | Tree-shaken offline-ready SVG icons |
+| `date-fns` | `^4.4.0` | Safe date parsing & formatting (`parseISO`, `isValid`, `format`) |
+| `react-qr-code` | `^2.2.0` | Client-side QR code SVG rendering |
+| `react-hot-toast` | `^2.6.1` | Single root toast manager in `main.jsx` |
+| `axios` | `^1.20.0` | HTTP client with JWT refresh interceptor |
+| `react-router-dom` | `^7.18.4` | SPA routing |
 
 ---
 
-## Project structure
+## Project Structure
 
 ```
 RepairBharat/
-├── docker-compose.yml              # Production stack definition
+├── docker-compose.yml              # Postgres 17 + Django Gunicorn + Nginx SPA proxy w/ healthchecks
+├── DEPLOYMENT.md                   # Production deployment notes
 ├── backend/
 │   ├── Dockerfile
-│   ├── entrypoint.prod.sh          # Runs migrations + collectstatic + gunicorn
+│   ├── entrypoint.prod.sh          # set -e; collectstatic -> migrate -> gunicorn
 │   ├── requirements.txt
-│   ├── .env.prod                   # ← create from .env.example (NOT committed)
+│   ├── seed_data.py                # Sample dataset seeder (owner1, tech1, customer1)
 │   ├── RepairBharat/
-│   │   ├── settings.py             # All Django config (STORAGES, REST_FRAMEWORK, LOGGING)
-│   │   └── urls.py                 # Root URL conf + health check + OpenAPI routes
-│   ├── accounts/                   # User registration, login, JWT, profile, customer list
-│   ├── repairs/                    # RepairOrder model, CRUD, public tracking, FilterSet
-│   ├── billing/                    # GSTInvoice model, CRUD, FilterSet
-│   ├── inventory/                  # InventoryItem model, CRUD, low-stock, FilterSet
-│   ├── providers/                  # Technician profiles, skills, join requests
-│   ├── organizations/              # Branch (shop location) management
-│   ├── workflow/                   # Pipeline stages (configurable order + labels)
-│   ├── notifications/              # In-app notification bell
-│   ├── analytics/                  # KPI, revenue, status summary, tech performance
-│   ├── devices/                    # Device catalogue
-│   └── core/                       # ActivityLog / audit trail
+│   │   ├── settings.py             # Env-driven config, STORAGES, REST_FRAMEWORK, LOGGING, JWT
+│   │   └── urls.py                 # App URL includes, /api/health/, /api/schema/, /api/docs/
+│   ├── accounts/                   # CustomUser, profiles, signals, services.py (shop bootstrap), auth APIs
+│   ├── analytics/                  # KPI, revenue trend, status summary, tech performance, low stock
+│   ├── billing/                    # GSTInvoice (ticket + manual branch-linked), services.py, CSV export
+│   ├── core/                       # ActivityLog (org-scoped), audit helper, permissions, E2E APITestCase suite
+│   ├── devices/                    # Customer device vault (tenant-scoped)
+│   ├── inventory/                  # Branch spare parts + FilterSet
+│   ├── notifications/              # In-app notifications + Fast2SMS integration
+│   ├── organizations/              # Organization & Branch CRUD, Haversine distance, OSM/Google discovery
+│   ├── providers/                  # Technicians, skills, /api/providers/me/, shop join requests
+│   ├── repairs/                    # RepairOrder, History, RepairReview, services.py, public tracker, CSV export
+│   └── workflow/                   # Configurable Kanban pipeline stages
 └── frontend/
-    ├── Dockerfile                  # Multi-stage: Vite build → Nginx
-    ├── nginx.conf                  # Serves React SPA + proxies /api → backend
-    ├── vite.config.js              # Manual chunk splitting, dev proxy
-    ├── tailwind.config.js          # Design tokens (Material Design 3 colour system)
-    ├── src/
-    │   ├── main.jsx                # App root: QueryClientProvider + BrowserRouter + Toaster
-    │   ├── App.jsx                 # Routes wrapped in ErrorBoundary; * → NotFound
-    │   ├── index.css               # Base styles + @media print rules
-    │   ├── services/
-    │   │   ├── api.jsx             # All axios API calls; auto-attaches JWT header
-    │   │   └── contexts.jsx        # useUserContext (global auth state)
-    │   ├── hooks/
-    │   │   ├── useRepairData.js    # useShopOwnerData() + useTechnicianData() React Query hooks
-    │   │   └── usePolling.js       # Legacy polling hook (kept for CustomerDashboard)
-    │   ├── utils/
-    │   │   └── status.js           # getStatusLabelAndColor(), formatRupee()
-    │   ├── components/
-    │   │   ├── analytics/          # AnalyticsDashboard (Recharts)
-    │   │   ├── billing/            # CreateInvoiceModal, InvoicePrintView
-    │   │   ├── branches/           # CreateBranchModal, BookingModal
-    │   │   ├── inventory/          # AddInventoryModal
-    │   │   ├── layout/             # Navbar, Sidebar
-    │   │   ├── technicians/        # Technician list/card
-    │   │   ├── tickets/            # WalkinModal, QrSuccessModal, TicketCard, StageTransitionModal
-    │   │   └── ui/                 # Modal, Spinner, Skeleton, Pagination, EmptyState, StatusBadge, ErrorBoundary
-    │   └── pages/
-    │       ├── auth/               # LoginPage, RegisterPage
-    │       ├── dashboard/
-    │       │   ├── ShopOwnerDashboard.jsx    # ERP, Inventory, Billing, Analytics tabs
-    │       │   ├── TechnicianDashboard.jsx   # Queue, Diagnostics, Billing tabs
-    │       │   └── CustomerDashboard.jsx     # My Repairs, Workshops tabs
-    │       ├── tracking/           # PublicTrackingPage (no login required)
-    │       └── NotFound.jsx
+    ├── Dockerfile                  # Multi-stage Node 20 (npm ci + vite build) -> Nginx Alpine
+    ├── nginx.conf                  # gzip, 10MB body limit, immutable /assets/ cache, /api & /accounts proxy
+    ├── vite.config.js              # @tailwindcss/vite, dev proxy, manualChunks
+    ├── index.html
+    ├── public/                     # manifest.json, sw.js, favicon.svg, PNG PWA icons
+    └── src/
+        ├── main.jsx                # QueryClientProvider + BrowserRouter + root Toaster
+        ├── App.jsx                 # ErrorBoundary + routes + NotFound fallback
+        ├── index.css               # Tailwind v4 @theme tokens, animations, #invoice-print-area print CSS
+        ├── services/               # api.jsx (single-flight refresh + unwrap), userContext.js, contexts.jsx
+        ├── hooks/                  # useRepairData.js (ShopOwner, Technician, Customer, Devices, AuditLog)
+        ├── utils/                  # status.js (stage labels/colors, formatRupee)
+        ├── components/
+        │   ├── analytics/          # AnalyticsDashboard.jsx, AuditLogTab.jsx
+        │   ├── billing/            # BillingTab.jsx, CreateInvoiceModal.jsx, ManualInvoiceModal.jsx, InvoicePrintView.jsx
+        │   ├── branches/           # LocationControlPanel.jsx, WorkshopsExplorerTab.jsx, BookingModal.jsx, CreateBranchModal.jsx
+        │   ├── inventory/          # InventoryTab.jsx, AddInventoryModal.jsx
+        │   ├── layout/             # Navbar.jsx, Sidebar.jsx, ProfileSettingsModal.jsx
+        │   ├── technicians/        # ShopJoinBanner.jsx
+        │   ├── tickets/            # TicketCard.jsx, WalkinModal.jsx, StageTransitionModal.jsx, ReviewModal.jsx, QrSuccessModal.jsx
+        │   └── ui/                 # DataTable.jsx, Modal.jsx, Pagination.jsx, Skeleton.jsx, EmptyState.jsx, StatusBadge.jsx, Spinner.jsx
+        └── pages/
+            ├── login.jsx, Signup.jsx, TrackTicket.jsx, DeviceManagement.jsx, NotFound.jsx
+            └── dashboard/          # ShopOwnerDashboard.jsx, TechnicianDashboard.jsx, CustomerDashboard.jsx
 ```
 
 ---
 
 ## Prerequisites
 
-| Tool | Minimum version |
-|---|---|
-| Docker | 24+ |
-| Docker Compose | v2 (plugin) |
-| Node.js | 20 LTS (for local frontend dev only) |
-| Python | 3.12 (for local backend dev only) |
+- **Docker** `24+` with **Docker Compose v2** (`docker compose`)
+- For local non-Docker dev/testing:
+  - **Python** `3.12+`
+  - **Node.js** `20 LTS` / `22+`
 
 ---
 
-## Quick start (development)
+## Quick Start (Docker Production / Local Stack)
 
-### 1 — Clone and configure
+1. **Clone and prepare environment config:**
+   ```bash
+   git clone https://github.com/PrakashKumarSahu/RepairBharat.git
+   cd RepairBharat
+   ```
+   Create `backend/.env.prod` (see [Environment Variables](#environment-variables)).
+
+2. **Build and launch all services:**
+   ```bash
+   docker compose up -d --build
+   ```
+   - App & API Proxy: **http://localhost:8001** (override via `PORT=80 docker compose up -d`)
+   - Swagger UI (OpenAPI 3): **http://localhost:8001/api/docs/**
+   - Health Probe: **http://localhost:8001/api/health/**
+   - Django Admin: **http://localhost:8001/admin/**
+
+3. **Optional — seed demo data or create admin user:**
+   ```bash
+   docker compose exec backend python manage.py createsuperuser
+   docker compose exec backend python seed_data.py
+   ```
+
+---
+
+## Local Development & Verification
+
+### Backend Checks & E2E Test Suite (SQLite in-memory supported)
 
 ```bash
-git clone https://github.com/PrakashKumarSahu/RepairBharat.git
-cd RepairBharat
-cp backend/.env.example backend/.env.prod   # edit with your values
+cd backend
+DATABASE_ENGINE=sqlite3 DATABASE_NAME=:memory: python3 manage.py check
+DATABASE_ENGINE=sqlite3 DATABASE_NAME=:memory: python3 manage.py makemigrations --check --dry-run
+DATABASE_ENGINE=sqlite3 DATABASE_NAME=:memory: python3 manage.py spectacular --validate --file /tmp/schema.yml && rm -f /tmp/schema.yml
+DATABASE_ENGINE=sqlite3 DATABASE_NAME=:memory: python3 manage.py test --verbosity=2
 ```
 
-### 2 — Start the full stack
-
+To run the Django dev server locally (with Postgres or SQLite):
 ```bash
-docker compose up --build
+cd backend
+python3 manage.py migrate
+python3 manage.py runserver
 ```
 
-The app is available at **http://localhost:8001** (override port with `PORT=80 docker compose up`).
-
-Django admin: **http://localhost:8001/admin/** — create a superuser with:
-
-```bash
-docker compose exec backend python manage.py createsuperuser
-```
-
-Swagger UI (OpenAPI 3): **http://localhost:8001/api/docs/**
-
-### 3 — Local frontend dev (hot reload)
+### Frontend Dev Server, Linting & Production Build
 
 ```bash
 cd frontend
-npm install
-npm run dev          # http://localhost:3000, proxies /api → :8000
-```
-
-The Vite dev proxy is configured in `vite.config.js` — backend must be running separately (via Docker or `python manage.py runserver`).
-
-### 4 — Local backend dev
-
-```bash
-cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-# Requires a running Postgres; set DATABASE_URL in your shell or .env
-python manage.py migrate
-python manage.py runserver
+npm ci
+npm run dev      # http://localhost:3000 (proxies /api and /accounts -> :8000)
+npm run lint     # ESLint verification (0 errors, 0 warnings)
+npm run build    # Vite + Tailwind CSS v4 production bundle -> dist/
 ```
 
 ---
 
-## Production deployment
+## Environment Variables
 
-```bash
-# 1. Set secrets in backend/.env.prod (see Environment variables section)
-# 2. Build and start
-PORT=80 docker compose up -d --build
-
-# View logs
-docker compose logs -f
-
-# Run migrations manually if needed
-docker compose exec backend python manage.py migrate
-```
-
-`entrypoint.prod.sh` automatically runs `migrate`, `collectstatic`, then starts Gunicorn. Static files are served by WhiteNoise (Brotli + gzip compressed, long-lived cache headers).
-
----
-
-## Environment variables
-
-Create `backend/.env.prod` (never commit this file):
+Configure `backend/.env.prod` (do not commit secrets):
 
 ```env
-# Django
-SECRET_KEY=your-very-secret-key-here
+# Core Django
 DEBUG=False
-ALLOWED_HOSTS=your-domain.com,localhost
+DJANGO_SECRET_KEY=replace-with-strong-random-secret
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,your-domain.com
+DJANGO_CSRF_TRUSTED_ORIGINS=http://localhost:8001,https://your-domain.com
+DJANGO_CORS_ALLOWED_ORIGINS=http://localhost:8001,https://your-domain.com
 
-# Database (Postgres)
-DB_NAME=repairbharat
-DB_USER=postgres
-DB_PASSWORD=your-db-password
-DB_HOST=db
-DB_PORT=5432
+# PostgreSQL (used by db container + Django backend)
+POSTGRES_DB=repairbharatdb
+POSTGRES_USER=admin
+POSTGRES_PASSWORD=strong-db-password
+DATABASE_ENGINE=postgresql
+DATABASE_NAME=repairbharatdb
+DATABASE_USERNAME=admin
+DATABASE_PASSWORD=strong-db-password
+DATABASE_HOST=db
+DATABASE_PORT=5432
 
-# CORS (comma-separated origins for the frontend)
-CORS_ALLOWED_ORIGINS=http://localhost:8001,https://your-domain.com
-
-# Optional: override the base URL seen in QR codes
-# VITE_API_URL=https://your-domain.com
+# Optional Integrations
+REPAIRBHARAT_PORTAL_URL=http://localhost:8001
+GOOGLE_PLACES_API_KEY=
+FAST2SMS_API_KEY=
+SECURE_COOKIES=False
 ```
 
-Frontend env (optional — `frontend/.env.production`):
-
+Frontend optional production override (`frontend/.env.production`):
 ```env
-VITE_API_URL=https://your-domain.com   # leave blank for relative paths (default)
+# Leave unset/blank to use relative Nginx proxy routes
+VITE_API_URL=
 ```
 
 ---
 
-## API reference
+## API Reference
 
-All endpoints except `/api/health/`, `/accounts/register/`, `/accounts/login/`, and `/api/repairs/public-track/<ticket>/` require a JWT `Authorization: Bearer <token>` header.
+Interactive OpenAPI 3 documentation is served live at **`/api/docs/`** (schema at **`/api/schema/`**).
+List endpoints paginate via `?page=N` (`PAGE_SIZE = 20`) returning `{ count, next, previous, results[] }`.
 
-Paginated list endpoints return `{ count, next, previous, results[] }`. Use `?page=N` to paginate (default page size: 20).
+### Auth & Account (`/accounts/`)
 
-### Authentication
-
-| Method | Path | Description |
+| Method | Path | Notes |
 |---|---|---|
-| `POST` | `/accounts/register/` | Create account (`role`: `customer`, `shop_owner`, `technician`) |
-| `POST` | `/accounts/login/` | Returns `{ access, refresh }` JWT pair |
-| `POST` | `/api/token/refresh/` | Refresh access token |
-| `GET/PATCH` | `/accounts/profile/` | Current user profile |
-| `GET` | `/accounts/customers/` | List customers (shop owner only) |
-| `POST` | `/accounts/change-password/` | Change password |
+| `POST` | `/accounts/register/` | Register `customer`, `shop_owner` (auto-bootstraps Org + Branch), or `technician` (rate-limited `auth` scope) |
+| `POST` | `/accounts/login/` | Returns `{ access, refresh }` JWT tokens |
+| `POST` | `/api/token/refresh/` | Refresh JWT access token |
+| `GET/PATCH` | `/accounts/profile/` | Read/update contact fields & shop owner metadata (`shop_name`, `shop_address`, `gst_number`) |
+| `POST` | `/accounts/change-password/` | Change authenticated user password |
+| `GET` | `/accounts/customers/` | Customer directory for shop owners & verified linked technicians (`?search=`) |
 
-### Repair Orders
+### Organizations & Workshops (`/api/orgs/`)
 
-| Method | Path | Description |
+| Method | Path | Notes |
 |---|---|---|
-| `GET` | `/api/repairs/` | List tickets (filtered by role automatically) |
-| `POST` | `/api/repairs/` | Create walk-in ticket |
-| `GET/PATCH` | `/api/repairs/<id>/` | Retrieve or update a ticket |
-| `GET` | `/api/repairs/public-track/<ticket_number>/` | Public status (no auth) |
+| `GET/POST` | `/api/orgs/` | Owner organizations |
+| `GET/PATCH` | `/api/orgs/<pk>/` | Edit organization details |
+| `GET/POST` | `/api/orgs/branches/` | Scoped branches; customer discovery via `?all=true&discover=true&lat=&lng=&city=&specialty=&search=` |
+| `GET/PATCH/DELETE` | `/api/orgs/branches/<pk>/` | Edit branch details (last remaining branch cannot be deleted) |
 
-**Filter params** (`GET /api/repairs/`):
+### Providers & Join Requests (`/api/providers/`)
 
-| Param | Example | Description |
+| Method | Path | Notes |
 |---|---|---|
-| `status_code` | `?status_code=in_repair` | Filter by pipeline stage |
-| `branch` | `?branch=3` | Filter by branch ID |
-| `priority` | `?priority=high` | `low`, `medium`, `high` |
-| `created_after` | `?created_after=2025-01-01` | ISO date |
-| `created_before` | `?created_before=2025-12-31` | ISO date |
-| `search` | `?search=iPhone` | Full-text search on brand/model |
-| `ordering` | `?ordering=-created_at` | Sort (prefix `-` for desc) |
-
-### Billing
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/api/billing/` | List GST invoices |
-| `POST` | `/api/billing/` | Create invoice (linked to ticket or standalone) |
-| `GET/PATCH` | `/api/billing/<id>/` | Retrieve or update invoice |
-
-**Filter params**: `?payment_status=paid`, `?created_after=`, `?created_before=`
-
-### Inventory
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/api/inventory/` | List spare parts |
-| `POST` | `/api/inventory/` | Add part |
-| `GET/PATCH/DELETE` | `/api/inventory/<id>/` | Part detail |
-
-**Filter params**: `?branch=`, `?category=`, `?low_stock=true`, `?search=`, `?ordering=`
-
-### Branches (Organizations)
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/api/orgs/branches/` | All branches (with distance if `?lat=&lng=`) |
-| `POST` | `/api/orgs/branches/` | Create branch (shop owner only) |
-| `GET/PATCH/DELETE` | `/api/orgs/branches/<id>/` | Branch detail |
-
-### Providers (Technicians)
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/api/providers/technicians/` | List technicians |
-| `PATCH` | `/api/providers/technicians/<id>/` | Update (verify, assign branch) |
-| `GET` | `/api/providers/shops/` | Shop owner lookup (for join requests) |
-| `GET/POST` | `/api/providers/join-requests/` | Join requests |
-| `PATCH` | `/api/providers/join-requests/<id>/` | Approve / reject |
 | `GET/POST` | `/api/providers/skills/` | Skill catalogue |
+| `GET/POST` | `/api/providers/technicians/` | Tenant-scoped technician directory |
+| `GET/PATCH/DELETE` | `/api/providers/technicians/<pk>/` | Shop owner manages verification & branch assignment |
+| `GET/PATCH` | `/api/providers/me/` | Authenticated technician updates own `skills` & `experience_years` |
+| `GET` | `/api/providers/shops/` | Shop lookup (`?search=`) |
+| `GET/POST/PATCH` | `/api/providers/join-requests/` | Technicians submit/re-apply; shop owners `PATCH` `approved` / `rejected` |
+| `PATCH` | `/api/providers/join-requests/<pk>/` | Shop owner action on a specific join request |
 
-### Workflow
+### Repairs & Reviews (`/api/repairs/`)
 
-| Method | Path | Description |
+| Method | Path | Notes |
 |---|---|---|
-| `GET` | `/api/workflow/stages/` | Pipeline stage definitions |
+| `GET/POST` | `/api/repairs/` | Scoped tickets (`?status_code=&branch=&priority=&created_after=&created_before=&search=&ordering=`) |
+| `GET/PATCH/DELETE` | `/api/repairs/<pk>/` | Ticket detail, technician assignment, stage updates (`status_code`, `stage_notes`) |
+| `POST` | `/api/repairs/<pk>/cancel/` | Cancel pre-repair booking (or shop owner cancel) with history + audit log |
+| `POST` | `/api/repairs/<pk>/review/` | Customer 1–5 star rating + comment; updates `Branch.rating` |
+| `GET` | `/api/repairs/export/` | Download filtered repair orders CSV |
+| `GET` | `/api/repairs/public-track/<ticket_number>/` | Sanitized unauthenticated tracking payload (rate-limited `public_track`) |
 
-### Notifications
+### Inventory, Billing, Devices, Notifications & Analytics
 
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/api/notifications/` | List notifications (newest 50) |
-| `POST` | `/api/notifications/mark-read/` | Mark all as read |
-| `GET` | `/api/notifications/unread-count/` | Unread count |
-
-### Analytics
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/api/analytics/kpis/` | Top-level KPIs (total tickets, revenue, avg turnaround) |
-| `GET` | `/api/analytics/revenue/` | Revenue over time (`?range=7d|30d|90d`) |
-| `GET` | `/api/analytics/tickets/status-summary/` | Ticket count by stage |
-| `GET` | `/api/analytics/technicians/performance/` | Technician completion rates |
-| `GET` | `/api/analytics/inventory/low-stock/` | Parts below threshold |
-
-### Audit & Utility
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/api/audit-log/` | Activity log (admin) |
-| `GET` | `/api/health/` | Liveness probe `{ status, db, timestamp }` |
-| `GET` | `/api/schema/` | OpenAPI 3 YAML/JSON schema |
-| `GET` | `/api/docs/` | Swagger UI |
-
----
-
-## Frontend data layer
-
-### React Query hooks (`src/hooks/useRepairData.js`)
-
-```js
-// In ShopOwnerDashboard
-const {
-    tickets, branches, stages, technicians,
-    inventory, invoices, customers, joinRequests,
-    isLoading, refreshAll,
-} = useShopOwnerData();
-
-// In TechnicianDashboard
-const {
-    tickets, stages, invoices, joinRequests,
-    isLoading, refetchTickets, refetchInvoices, refetchAll,
-} = useTechnicianData();
-```
-
-- Tickets refresh every **15 s** automatically (shop owner) / **10 s** (technician)
-- Stages and customers have a **5 min** `staleTime` (rarely change)
-- Call `refreshAll()` / `refetchAll()` after any mutation to instantly sync the UI
-
-### Form validation (`react-hook-form` + `zod`)
-
-Both `WalkinModal` and `CreateBranchModal` manage their own form state. The parent only provides `onSubmit(data)`:
-
-```jsx
-<WalkinModal
-    open={showWalkinModal}
-    onClose={() => setShowWalkinModal(false)}
-    onSubmit={handleCreateWalkinSubmit}   // receives validated data object
-    customers={customers}
-    branches={branches}
-/>
-```
-
-Numeric fields (e.g., `estimated_cost`) use `z.coerce.number()` to safely coerce HTML `<input type="number">` string values.
-
-### Code-split chunks (Vite manual chunks)
-
-| Chunk | Contents |
+| Area | Endpoints |
 |---|---|
-| `vendor-react` | React + ReactDOM |
-| `vendor-charts` | Recharts + D3 dependencies |
-| `vendor-query` | `@tanstack/react-query` |
-| `vendor-forms` | `react-hook-form` + `zod` + resolvers |
-| `vendor-datefns` | `date-fns` |
-| `vendor-icons` | `lucide-react` |
-| `vendor-toast` | `react-hot-toast` |
-| `vendor-axios` | Axios |
+| **Devices** | `GET/POST /api/devices/`, `GET/PATCH/DELETE /api/devices/<pk>/` |
+| **Inventory** | `GET/POST /api/inventory/` (`?branch=&category=&low_stock=true&search=&ordering=`), `GET/PATCH/DELETE /api/inventory/<pk>/` |
+| **Billing** | `GET/POST /api/billing/` (`?payment_status=&created_after=&created_before=&search=`), `GET/PATCH/DELETE /api/billing/<pk>/`, `POST /api/billing/<pk>/mark-paid/`, `GET /api/billing/export/` (CSV) |
+| **Workflow** | `GET/POST /api/workflow/stages/` |
+| **Notifications** | `GET /api/notifications/`, `GET /api/notifications/unread-count/`, `POST /api/notifications/mark-read/` |
+| **Analytics** | `GET /api/analytics/kpis/`, `/revenue/?range=7d\|30d\|90d`, `/tickets/status-summary/`, `/technicians/performance/`, `/inventory/low-stock/` (all support optional `&branch=<id>`) |
+| **Audit & System** | `GET /api/audit-log/` (org-scoped, paginated), `GET /api/health/`, `GET /api/schema/`, `GET /api/docs/` |
 
 ---
 
-## Key configuration files
+## Frontend Data & UI Layer
 
-| File | What to change there |
+- **Server State (`src/hooks/useRepairData.js`)**: `useShopOwnerData()`, `useTechnicianData()`, `useCustomerData()`, `useDevices()`, and `useAuditLog(page, search)`.
+- **Validation**: Every form (`Login`, `Signup`, `WalkinModal`, `CreateBranchModal`, `BookingModal`, `CreateInvoiceModal`, `ManualInvoiceModal`, `AddInventoryModal`, `ProfileSettingsModal`, `DeviceManagement`, `ReviewModal`) uses `react-hook-form` + `zod` schemas.
+- **Tables**: `DataTable.jsx` wraps `@tanstack/react-table` v9 with tree-shaken `rowSortingFeature`, `globalFilteringFeature`, `rowPaginationFeature`, and `Pagination.jsx`.
+- **Print Invoices**: `InvoicePrintView.jsx` renders `#invoice-print-area` with dedicated `@media print` CSS in `src/index.css` hiding nav, sidebars, and modal chrome.
+
+---
+
+## Key Configuration Files
+
+| File | Responsibility |
 |---|---|
-| `backend/RepairBharat/settings.py` | `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `REST_FRAMEWORK` pagination, `LOGGING` |
-| `backend/RepairBharat/urls.py` | Add new Django app URL includes |
-| `frontend/vite.config.js` | Dev proxy targets, chunk splitting |
-| `frontend/tailwind.config.js` | Design tokens — colours, spacing, typography |
-| `frontend/src/index.css` | Global base styles, `@media print` rules |
-| `docker-compose.yml` | Port mapping (`PORT=`), volume mounts, service dependencies |
-| `backend/.env.prod` | All secrets and environment-specific config |
+| `backend/RepairBharat/settings.py` | Database config, `REST_FRAMEWORK` pagination/throttling/Spectacular, `SIMPLE_JWT`, `STORAGES`, `LOGGING` |
+| `backend/RepairBharat/urls.py` | Root routing, `/api/health/`, `/api/schema/`, `/api/docs/` |
+| `frontend/vite.config.js` | `@tailwindcss/vite`, `/api` & `/accounts` dev proxy, Rollup vendor chunks |
+| `frontend/src/index.css` | Tailwind v4 `@theme` design palette, keyframes, typography utilities, `@media print` |
+| `frontend/nginx.conf` | Reverse proxy, gzip compression, cache policy, `client_max_body_size 10m` |
+| `docker-compose.yml` | Service orchestration & Postgres/Django healthchecks |
 
 ---
 
-## How to extend the system
+## Extending the System
 
-### Add a new pipeline stage
-
-1. Create the stage via Django admin → **Workflow → Stages** (or seed via `seed_data.py`)
-2. Set `code`, `name`, `order`, `color_hex`
-3. The frontend reads stages from `/api/workflow/stages/` — no code change needed
-
-### Add a new backend app
-
-```bash
-cd backend
-python manage.py startapp myapp
-# Add 'myapp' to INSTALLED_APPS in settings.py
-# Add path('api/myapp/', include('myapp.urls')) in urls.py
-```
-
-### Add a new frontend page
-
-1. Create `frontend/src/pages/mypage/MyPage.jsx`
-2. Add a `<Route path="/mypage" element={<MyPage />} />` in `src/App.jsx`
-3. Add the tab to `NAV_CONFIG` in `src/components/layout/Sidebar.jsx`
-4. Add data fetching to `useRepairData.js` if needed
-
-### Add a new API filter
-
-In the app's `filters.py`:
-```python
-import django_filters
-from .models import MyModel
-
-class MyModelFilter(django_filters.FilterSet):
-    my_field = django_filters.CharFilter(lookup_expr='icontains')
-    class Meta:
-        model = MyModel
-        fields = ['my_field']
-```
-
-Then set `filterset_class = MyModelFilter` on the view. DRF handles the rest.
-
----
-
-## Acknowledgements
-
-Built with Django, React, PostgreSQL, Nginx, and Docker. Designed for Indian repair shop operators with GST compliance, multilingual scalability, and offline-first architecture in mind.
+- **New Pipeline Stage**: Add a `WorkflowStage` in Django Admin (or `seed_data.py`); the frontend dynamically consumes `/api/workflow/stages/`.
+- **New Filtered API View**: Subclass `django_filters.FilterSet` in the app's `filters.py` and set `filterset_class` on a tenant-scoped DRF view using helpers from `core/permissions.py`.
+- **New Frontend Table View**: Define columns via `createColumnHelper()` from `@tanstack/react-table` and pass them to `<DataTable data={...} columns={...} />`.
