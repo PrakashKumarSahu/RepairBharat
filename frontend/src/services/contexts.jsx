@@ -1,39 +1,47 @@
-import { createContext, useContext, useEffect, useState } from "react";
-import { getUserDetails } from "./api";
+import { useCallback, useEffect, useState } from "react";
+import { getStoredToken, getUserDetails } from "./api";
+import { UserContext } from "./userContext";
 
-
-const userContext = createContext(null);
-
-export const UserContextProvider = ({children})=>{
+export const UserContextProvider = ({ children }) => {
     const [user, setUser] = useState(null);
-    useEffect(()=>{
-        const item = JSON.parse(localStorage.getItem("token"));
-        if(item){
-            if((item.expiration - Date.now()) <= 0 ){
-                // Token expired — clear it and force re-login
-                localStorage.removeItem("token");
-                setUser(null);
-            }
-            else{
-                const fetchUser = async () => {
-                    const data = await getUserDetails(item.key);
-                    setUser(data);
-                };
-                fetchUser();
-            }
+
+    const refreshProfile = useCallback(async () => {
+        const item = getStoredToken();
+        if (!item || (item.expiration - Date.now()) <= 0) {
+            localStorage.removeItem("token");
+            setUser(null);
+            return null;
         }
-    },[]);
-    const logout = () => {
+        const data = await getUserDetails(item.key);
+        setUser(data);
+        return data;
+    }, []);
+
+    useEffect(() => {
+        const item = getStoredToken();
+        if (!item) return;
+        let cancelled = false;
+        (async () => {
+            if ((item.expiration - Date.now()) <= 0) {
+                localStorage.removeItem("token");
+                return;
+            }
+            const data = await getUserDetails(item.key);
+            if (!cancelled) setUser(data);
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    const logout = useCallback(() => {
         localStorage.removeItem("token");
         setUser(null);
-    };
+    }, []);
 
-    return <userContext.Provider value={{user, setUser, logout}}>
-        {children}
-    </userContext.Provider>
-}
-
-
-
-
-export const useUserContext = ()=>useContext(userContext);
+    return (
+        <UserContext.Provider value={{ user, setUser, logout, refreshProfile }}>
+            {children}
+        </UserContext.Provider>
+    );
+};

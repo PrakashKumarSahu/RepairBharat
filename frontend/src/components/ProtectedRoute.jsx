@@ -1,5 +1,5 @@
 import { Navigate } from 'react-router-dom';
-import { useUserContext } from '../services/contexts';
+import { useUserContext } from '../services';
 
 /**
  * Wraps a route that requires authentication.

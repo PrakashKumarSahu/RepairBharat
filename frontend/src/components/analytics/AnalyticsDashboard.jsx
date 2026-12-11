@@ -156,9 +156,9 @@ function AnalyticsDashboard() {
                 ) : (
                     <>
                         <KpiCard label="Total Revenue (Paid)" value={formatRupee(kpis.total_revenue_paid)} icon="currency_rupee" colorClass="text-primary" />
-                        <KpiCard label="Open Tickets" value={kpis.open_tickets ?? '—'} icon="confirmation_number" colorClass="text-yellow-600" sub="Awaiting action" />
-                        <KpiCard label="Delivered Today" value={kpis.delivered_today ?? '—'} icon="check_circle" colorClass="text-green-600" />
-                        <KpiCard label="Low Stock Items" value={kpis.low_stock_count ?? '—'} icon="inventory_2" colorClass="text-red-600" sub="Below threshold" />
+                        <KpiCard label="Open Tickets" value={kpis.open_tickets ?? '—'} icon="confirmation_number" colorClass="text-amber-600" sub="Awaiting action" />
+                        <KpiCard label="Completed (30d)" value={kpis.closed_this_month ?? '—'} icon="check_circle" colorClass="text-secondary" sub="Ready & Delivered" />
+                        <KpiCard label="Low Stock Items" value={kpis.low_stock_count ?? '—'} icon="inventory_2" colorClass="text-error" sub="Below threshold" />
                     </>
                 )}
             </div>

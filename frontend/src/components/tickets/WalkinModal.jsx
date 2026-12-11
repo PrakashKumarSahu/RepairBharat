@@ -19,8 +19,13 @@ const schema = z.object({
     advance_paid: z.coerce.number().min(0).default(0),
 });
 
+function FieldError({ error }) {
+    return error ? <p className="text-xs text-error mt-0.5">{error.message}</p> : null;
+}
+
 export function WalkinModal({ open, onClose, onSubmit, customers = [], branches = [] }) {
     const localBranches = branches.filter((b) => b.is_local_db !== false);
+    const defaultBranchId = localBranches[0]?.id ? String(localBranches[0].id) : '';
 
     const {
         register,
@@ -31,7 +36,7 @@ export function WalkinModal({ open, onClose, onSubmit, customers = [], branches 
         resolver: zodResolver(schema),
         defaultValues: {
             customer: '',
-            branch: '',
+            branch: defaultBranchId,
             device_category: 'Smartphone',
             device_brand: '',
             device_model: '',
@@ -44,53 +49,61 @@ export function WalkinModal({ open, onClose, onSubmit, customers = [], branches 
     });
 
     useEffect(() => {
-        if (!open) reset();
-    }, [open, reset]);
-
-    const onValidSubmit = (data) => {
-        onSubmit(data);
-    };
-
-    // Helper for field error display
-    const FieldError = ({ name }) =>
-        errors[name] ? <p className="text-xs text-red-500 mt-0.5">{errors[name].message}</p> : null;
+        if (open) {
+            reset({
+                customer: '',
+                branch: defaultBranchId,
+                device_category: 'Smartphone',
+                device_brand: '',
+                device_model: '',
+                device_serial: '',
+                issue_reported: '',
+                priority: 'medium',
+                estimated_cost: 0,
+                advance_paid: 0,
+            });
+        }
+    }, [open, defaultBranchId, reset]);
 
     const inputCls = (name) =>
-        `w-full border ${errors[name] ? 'border-red-400' : 'border-outline-variant'} rounded-lg px-3 py-2 bg-surface text-on-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary`;
+        `w-full border ${errors[name] ? 'border-error' : 'border-outline-variant'} rounded-lg px-3 py-2 bg-surface text-on-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary`;
 
     return (
         <Modal open={open} onClose={onClose} title="Walk-in Repair Ticket" maxWidth="max-w-xl">
-            <form onSubmit={handleSubmit(onValidSubmit)} className="space-y-4">
-                {/* Customer */}
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
                 <div>
                     <label className="block text-xs font-semibold text-outline uppercase mb-1">Customer *</label>
                     <select {...register('customer')} className={inputCls('customer')}>
                         <option value="">— Select customer —</option>
                         {customers.map((c) => (
-                            <option key={c.id} value={c.id}>{c.username} {c.phone ? `(${c.phone})` : ''}</option>
+                            <option key={c.id} value={String(c.id)}>
+                                {c.username} {c.phone ? `(${c.phone})` : ''}
+                            </option>
                         ))}
                     </select>
-                    <FieldError name="customer" />
+                    <FieldError error={errors.customer} />
                 </div>
 
-                {/* Branch */}
                 <div>
                     <label className="block text-xs font-semibold text-outline uppercase mb-1">Branch *</label>
                     <select {...register('branch')} className={inputCls('branch')}>
                         <option value="">— Select branch —</option>
                         {localBranches.map((b) => (
-                            <option key={b.id} value={b.id}>{b.name} — {b.city}</option>
+                            <option key={b.id} value={String(b.id)}>
+                                {b.name} — {b.city}
+                            </option>
                         ))}
                     </select>
-                    <FieldError name="branch" />
+                    <FieldError error={errors.branch} />
                 </div>
 
-                {/* Device */}
                 <div className="grid grid-cols-2 gap-3">
                     <div>
                         <label className="block text-xs font-semibold text-outline uppercase mb-1">Category</label>
                         <select {...register('device_category')} className={inputCls('device_category')}>
-                            {DEVICE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+                            {DEVICE_CATEGORIES.map((c) => (
+                                <option key={c}>{c}</option>
+                            ))}
                         </select>
                     </div>
                     <div>
@@ -107,12 +120,12 @@ export function WalkinModal({ open, onClose, onSubmit, customers = [], branches 
                     <div>
                         <label className="block text-xs font-semibold text-outline uppercase mb-1">Brand *</label>
                         <input {...register('device_brand')} placeholder="Apple, Samsung…" className={inputCls('device_brand')} />
-                        <FieldError name="device_brand" />
+                        <FieldError error={errors.device_brand} />
                     </div>
                     <div>
                         <label className="block text-xs font-semibold text-outline uppercase mb-1">Model *</label>
                         <input {...register('device_model')} placeholder="iPhone 15…" className={inputCls('device_model')} />
-                        <FieldError name="device_model" />
+                        <FieldError error={errors.device_model} />
                     </div>
                 </div>
 
@@ -121,14 +134,12 @@ export function WalkinModal({ open, onClose, onSubmit, customers = [], branches 
                     <input {...register('device_serial')} placeholder="Optional" className={inputCls('device_serial')} />
                 </div>
 
-                {/* Issue */}
                 <div>
                     <label className="block text-xs font-semibold text-outline uppercase mb-1">Issue Reported *</label>
                     <textarea {...register('issue_reported')} rows={3} placeholder="Describe the problem…" className={inputCls('issue_reported')} />
-                    <FieldError name="issue_reported" />
+                    <FieldError error={errors.issue_reported} />
                 </div>
 
-                {/* Costs */}
                 <div className="grid grid-cols-2 gap-3">
                     <div>
                         <label className="block text-xs font-semibold text-outline uppercase mb-1">Est. Cost (₹)</label>

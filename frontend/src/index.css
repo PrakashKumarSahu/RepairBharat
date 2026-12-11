@@ -1,12 +1,150 @@
-/* Base styles and resets matching the Stitch Tailwind config */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  /* ── Brand & Surface Color Tokens (Stitch Material 3 Palette) ── */
+  --color-on-surface-variant: #444653;
+  --color-inverse-on-surface: #eaf1ff;
+  --color-surface-container-high: #dce9ff;
+  --color-on-primary-container: #a8b8ff;
+  --color-on-error: #ffffff;
+  --color-secondary-container: #92f5a4;
+  --color-primary-fixed-dim: #b8c4ff;
+  --color-on-primary: #ffffff;
+  --color-secondary-fixed: #95f8a7;
+  --color-on-secondary-fixed: #00210a;
+  --color-tertiary-fixed: #ffdcc3;
+  --color-surface: #f8f9ff;
+  --color-on-tertiary-container: #ffa85d;
+  --color-on-background: #0b1c30;
+  --color-surface-container: #e5eeff;
+  --color-surface-bright: #f8f9ff;
+  --color-error-container: #ffdad6;
+  --color-tertiary-container: #743d00;
+  --color-surface-tint: #3755c3;
+  --color-primary: #00288e;
+  --color-on-tertiary-fixed: #2f1500;
+  --color-on-secondary: #ffffff;
+  --color-secondary: #006d30;
+  --color-on-primary-fixed-variant: #173bab;
+  --color-on-primary-fixed: #001453;
+  --color-on-secondary-container: #007233;
+  --color-error: #ba1a1a;
+  --color-surface-container-highest: #d3e4fe;
+  --color-outline-variant: #c4c5d5;
+  --color-inverse-primary: #b8c4ff;
+  --color-on-secondary-fixed-variant: #005323;
+  --color-surface-container-low: #eff4ff;
+  --color-on-error-container: #93000a;
+  --color-background: #f8f9ff;
+  --color-on-surface: #0b1c30;
+  --color-tertiary-fixed-dim: #ffb77d;
+  --color-outline: #757684;
+  --color-secondary-fixed-dim: #79db8d;
+  --color-on-tertiary: #ffffff;
+  --color-surface-dim: #cbdbf5;
+  --color-tertiary: #532a00;
+  --color-surface-container-lowest: #ffffff;
+  --color-on-tertiary-fixed-variant: #6e3900;
+  --color-surface-variant: #d3e4fe;
+  --color-inverse-surface: #213145;
+  --color-primary-container: #1e40af;
+  --color-primary-fixed: #dde1ff;
+
+  /* ── Semantic Status Tokens (used across badges, alerts, QR modal) ── */
+  --color-success: #006d30;
+  --color-on-success: #ffffff;
+  --color-warning: #d97706;
+  --color-on-warning: #ffffff;
+
+  /* ── Spacing Tokens ── */
+  --spacing-margin-mobile: 16px;
+  --spacing-gutter: 16px;
+  --spacing-md: 20px;
+  --spacing-touch-target: 48px;
+  --spacing-margin-desktop: 40px;
+  --spacing-base: 8px;
+  --spacing-lg: 32px;
+  --spacing-sm: 12px;
+  --spacing-xs: 4px;
+  --spacing-xl: 48px;
+
+  /* ── Typography ── */
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+
+  /* ── Animations ── */
+  --animate-fadeIn: fadeIn 0.2s ease-out both;
+  --animate-scaleIn: scaleIn 0.18s ease-out both;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes scaleIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+/* Stitch Typography Utilities */
+@utility font-headline-xl {
+  font-family: "Inter", sans-serif;
+  font-size: 36px;
+  line-height: 44px;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+}
+
+@utility font-headline-lg {
+  font-family: "Inter", sans-serif;
+  font-size: 24px;
+  line-height: 32px;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+}
+
+@utility font-headline-md {
+  font-family: "Inter", sans-serif;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+
+@utility font-body-lg {
+  font-family: "Inter", sans-serif;
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 400;
+}
+
+@utility font-body-md {
+  font-family: "Inter", sans-serif;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+}
+
+@utility font-label-md {
+  font-family: "Inter", sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: 0.01em;
+  font-weight: 600;
+}
+
+@utility font-label-sm {
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
 
 html, body {
   margin: 0;
   padding: 0;
-  font-family: 'Inter', sans-serif;
-  background-color: #f8f9ff; /* surface */
-  color: #0b1c30; /* on-background */
+  font-family: 'Inter', system-ui, sans-serif;
+  background-color: #f8f9ff;
+  color: #0b1c30;
   min-height: 100vh;
 }
 
@@ -17,45 +155,50 @@ html, body {
   flex-direction: column;
 }
 
+.material-symbols-outlined {
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
 /* ─── Print styles — hide all chrome when printing an invoice ──────────────── */
 @media print {
-  /* Hide navigation, sidebars, modal backdrop, and action buttons */
+  body * {
+    visibility: hidden !important;
+  }
+
+  #invoice-print-area,
+  #invoice-print-area * {
+    visibility: visible !important;
+  }
+
   nav,
   aside,
+  header,
   .no-print,
-  [data-no-print],
-  button:not(#invoice-print-area button),
-  .modal-backdrop {
+  [data-no-print] {
     display: none !important;
   }
 
-  /* Reset page chrome */
   html, body {
     background: #fff !important;
     color: #000 !important;
     font-size: 11pt;
   }
 
-  /* Expand invoice content to fill the page */
   #invoice-print-area {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
-    padding: 0 !important;
+    padding: 8px !important;
     margin: 0 !important;
     box-shadow: none !important;
     border: none !important;
+    background: #fff !important;
+    color: #000 !important;
   }
 
-  /* Make sure modal container doesn't clip */
-  .fixed, .overflow-y-auto {
-    position: static !important;
-    overflow: visible !important;
-  }
-
-  /* Page break control */
   table { page-break-inside: avoid; }
   tr    { page-break-inside: avoid; page-break-after: auto; }
-
-  /* Remove link underlines */
   a { text-decoration: none; color: #000; }
 }

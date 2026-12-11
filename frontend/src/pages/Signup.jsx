@@ -1,303 +1,245 @@
-import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useForm, useWatch } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import toast from 'react-hot-toast';
+import { Eye, EyeOff, Lock, Mail, Phone, Store, User, UserCheck, Wrench } from 'lucide-react';
 import { signup } from '../services';
-import toast, { Toaster } from 'react-hot-toast';
 
 const ROLES = [
-  { id: 'customer', label: 'Customer', icon: 'person', desc: 'Get repairs done' },
-  { id: 'shop_owner', label: 'Shop Owner', icon: 'storefront', desc: 'Manage your shop' },
-  { id: 'technician', label: 'Technician', icon: 'handyman', desc: 'Offer repair skills' },
+    { id: 'customer',   label: 'Customer',   Icon: User,   desc: 'Book & track repairs' },
+    { id: 'shop_owner', label: 'Shop Owner', Icon: Store,  desc: 'Run your workshop' },
+    { id: 'technician', label: 'Technician', Icon: Wrench, desc: 'Join shops & repair' },
 ];
 
+const signupSchema = z
+    .object({
+        role: z.enum(['customer', 'shop_owner', 'technician'], { message: 'Please select a role' }),
+        username: z.string().min(3, 'At least 3 characters'),
+        email: z.string().email('Enter a valid email'),
+        phone: z.string().regex(/^\d{10}$/, 'Enter a valid 10 digit phone number'),
+        password: z.string().min(8, 'Minimum 8 characters needed'),
+        confirmPassword: z.string().min(1, 'Confirm your password'),
+    })
+    .refine((v) => v.password === v.confirmPassword, {
+        message: 'Passwords do not match',
+        path: ['confirmPassword'],
+    });
+
 export default function Signup() {
-  const navigate = useNavigate();
+    const navigate = useNavigate();
+    const [showPass, setShowPass] = useState(false);
+    const [showConfirm, setShowConfirm] = useState(false);
 
-  const [form, setForm] = useState({
-    username: '',
-    email: '',
-    phone: '',
-    password: '',
-    confirmPassword: '',
-    role: '',
-  });
+    const {
+        register,
+        control,
+        handleSubmit,
+        setValue,
+        setError,
+        formState: { errors, isSubmitting },
+    } = useForm({
+        resolver: zodResolver(signupSchema),
+        defaultValues: {
+            role: 'customer',
+            username: '',
+            email: '',
+            phone: '',
+            password: '',
+            confirmPassword: '',
+        },
+    });
 
-  const [showPass, setShowPass] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [errors, setErrors] = useState({});
+    const selectedRole = useWatch({ control, name: 'role' });
 
-  const set = (field) => (e) => {
-    setForm((p) => ({ ...p, [field]: e.target.value }));
-    setErrors((p) => ({ ...p, [field]: '' }));
-  };
-
-  const setRole = (id) => {
-    setForm((p) => ({ ...p, role: id }));
-    setErrors((p) => ({ ...p, role: '' }));
-  };
-
-  const validate = () => {
-    const e = {};
-    if (!form.username.trim()) e.username = 'Username is required';
-    else if (form.username.length < 3) e.username = 'At least 3 characters';
-    if (!form.email.trim()) e.email = 'Email is required';
-    else if (!/\S+@\S+\.\S+/.test(form.email)) e.email = 'Enter a valid email';
-    if (!form.phone.trim()) e.phone = 'Phone number is required';
-    else if (!/^\d{10}$/.test(form.phone)) e.phone = 'Enter a valid 10 digit phone number';
-    if (form.password.length < 8) e.password = 'Minimum 8 characters needed';
-    if (form.confirmPassword !== form.password) e.confirmPassword = 'Passwords do not match';
-    if (!form.role) e.role = 'Please select your role';
-    return e;
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const errs = validate();
-    if (Object.keys(errs).length) {
-      setErrors(errs);
-      return;
-    }
-    setErrors({});
-    setLoading(true);
-
-    try {
-      const { confirmPassword, ...payload } = form;
-      const response = await signup(payload);
-      if (response.status === 201) {
-        toast.success("Account created successfully!");
-        setTimeout(() => {
-          navigate("/login");
-        }, 1000);
-      } else if (response.status === 400) {
-        const data = response.data;
-        if (data.username) {
-          setErrors((prev) => ({ ...prev, username: "Username already exists" }));
+    const onSubmit = async (values) => {
+        const payload = {
+            role: values.role,
+            username: values.username,
+            email: values.email,
+            phone: values.phone,
+            password: values.password,
+        };
+        try {
+            const response = await signup(payload);
+            if (response.status === 201) {
+                toast.success('Account created successfully!');
+                setTimeout(() => navigate('/login'), 800);
+            } else if (response.status === 400) {
+                const data = response.data || {};
+                if (data.username) {
+                    setError('username', { message: Array.isArray(data.username) ? data.username[0] : 'Username already exists' });
+                }
+                if (data.password) {
+                    setError('password', { message: Array.isArray(data.password) ? data.password[0] : 'Password too weak' });
+                }
+                if (!data.username && !data.password) {
+                    toast.error('Please verify your registration details.');
+                }
+            } else {
+                toast.error('Registration failed. Please check details.');
+            }
+        } catch {
+            toast.error('Network error during registration');
         }
-        if (data.password) {
-          setErrors((p) => ({ ...p, password: "Password must contain numbers & characters" }));
-        }
-        setLoading(false);
-      } else {
-        toast.error("Registration failed. Please check details.");
-        setLoading(false);
-      }
-    } catch (err) {
-      toast.error("Network error during registration");
-      setLoading(false);
-    }
-  };
+    };
 
-  return (
-    <>
-      <Toaster position="top-center" />
-      <div className="bg-background text-on-background min-h-screen flex flex-col justify-center py-8">
-        <main className="flex-grow flex flex-col justify-between px-margin-mobile md:px-margin-desktop max-w-xl mx-auto w-full">
-          
-          {/* Header */}
-          <div className="flex flex-col items-center text-center">
-            <div className="mb-4">
-              <div className="w-14 h-14 bg-primary-container rounded-xl flex items-center justify-center shadow-md">
-                <span className="material-symbols-outlined text-[32px] text-primary" style={{ fontVariationSettings: "'FILL' 1" }}>handyman</span>
-              </div>
-            </div>
-            <h1 className="font-headline-xl text-[28px] text-primary font-bold">RepairBharat</h1>
-            <p className="font-body-md text-on-surface-variant font-semibold">Join Bharat's Unified Repair System</p>
-          </div>
+    const inputCls = (hasErr) =>
+        `w-full h-11 pl-10 pr-3 bg-surface-container-lowest border rounded-lg text-sm focus:ring-2 focus:ring-primary focus:outline-none ${
+            hasErr ? 'border-error' : 'border-outline-variant'
+        }`;
 
-          {/* Canvas */}
-          <div className="flex flex-col mt-6">
-            <div className="mb-4 text-center">
-              <h2 className="font-headline-lg text-[22px] text-on-surface font-bold">Create Account</h2>
-              <p className="font-body-md text-on-surface-variant text-[14px] mt-xs">Establish your workstation profile on the platform.</p>
-            </div>
-
-            {/* Choose Station */}
-            <div className="mb-4">
-              <label className="font-label-md text-label-md text-on-surface-variant mb-2 block">Choose Workstation Role</label>
-              <div className="grid grid-cols-3 gap-2">
-                {ROLES.map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => setRole(r.id)}
-                    className={`flex flex-col items-center p-3 rounded-xl border transition-all duration-200 ${
-                      form.role === r.id
-                        ? 'bg-primary text-on-primary border-primary shadow-md scale-105'
-                        : 'bg-surface-container-lowest text-on-surface-variant border-outline hover:bg-surface-container'
-                    }`}
-                  >
-                    <span className={`material-symbols-outlined text-[22px] mb-1 ${form.role === r.id ? 'text-on-primary' : 'text-primary'}`}>{r.icon}</span>
-                    <span className="font-label-sm text-[12px] font-bold">{r.label}</span>
-                  </button>
-                ))}
-              </div>
-              {errors.role && <p className="text-error text-label-sm mt-1 ml-1 font-semibold">{errors.role}</p>}
-            </div>
-
-            {/* Fields Form */}
-            <form className="space-y-3" onSubmit={handleSubmit} noValidate>
-              
-              {/* Row 1: Username & Email */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="space-y-xs">
-                  <label className="font-label-md text-[13px] text-on-surface-variant ml-xs" htmlFor="reg-username">Username *</label>
-                  <div className="relative flex items-center">
-                    <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
-                      <span className="material-symbols-outlined text-[18px] text-outline">person</span>
+    return (
+        <div className="bg-background text-on-background min-h-screen flex flex-col justify-center py-8">
+            <main className="flex-grow flex flex-col justify-center px-margin-mobile md:px-margin-desktop max-w-xl mx-auto w-full">
+                {/* Brand */}
+                <div className="flex flex-col items-center text-center mb-6">
+                    <div className="w-14 h-14 bg-primary text-on-primary rounded-2xl flex items-center justify-center shadow-md mb-3">
+                        <Wrench className="w-7 h-7" />
                     </div>
-                    <input
-                      className={`w-full h-11 pl-10 pr-md bg-surface-container-lowest border rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all font-body-md text-[14px] ${
-                        errors.username ? 'border-error' : 'border-outline'
-                      }`}
-                      id="reg-username"
-                      placeholder="Username"
-                      type="text"
-                      value={form.username}
-                      onChange={set('username')}
-                    />
-                  </div>
-                  {errors.username && <p className="text-error text-[11px] mt-0.5 ml-1 font-semibold">{errors.username}</p>}
+                    <h1 className="font-headline-lg text-[28px] text-primary font-bold">RepairBharat</h1>
+                    <p className="text-sm text-on-surface-variant font-medium">Join Bharat&apos;s Unified Repair System</p>
                 </div>
 
-                <div className="space-y-xs">
-                  <label className="font-label-md text-[13px] text-on-surface-variant ml-xs" htmlFor="reg-email">Email Address *</label>
-                  <div className="relative flex items-center">
-                    <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
-                      <span className="material-symbols-outlined text-[18px] text-outline">mail</span>
+                <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 shadow-sm">
+                    <div className="mb-4 text-center md:text-left">
+                        <h2 className="font-headline-lg text-on-surface">Create Account</h2>
+                        <p className="text-xs text-on-surface-variant mt-0.5">
+                            Shop owners get a workspace ready immediately; technicians can search &amp; join shops anytime after signup.
+                        </p>
                     </div>
-                    <input
-                      className={`w-full h-11 pl-10 pr-md bg-surface-container-lowest border rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all font-body-md text-[14px] ${
-                        errors.email ? 'border-error' : 'border-outline'
-                      }`}
-                      id="reg-email"
-                      placeholder="email@example.com"
-                      type="email"
-                      value={form.email}
-                      onChange={set('email')}
-                    />
-                  </div>
-                  {errors.email && <p className="text-error text-[11px] mt-0.5 ml-1 font-semibold">{errors.email}</p>}
-                </div>
-              </div>
 
-              {/* Row 2: Phone */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="space-y-xs">
-                  <label className="font-label-md text-[13px] text-on-surface-variant ml-xs" htmlFor="reg-phone">Phone Number *</label>
-                  <div className="relative flex items-center">
-                    <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
-                      <span className="material-symbols-outlined text-[18px] text-outline">call</span>
+                    {/* Role picker */}
+                    <div className="mb-5">
+                        <label className="font-label-md text-on-surface-variant mb-2 block">Choose Role</label>
+                        <div className="grid grid-cols-3 gap-2">
+                            {ROLES.map(({ id, label, Icon, desc }) => {
+                                const active = selectedRole === id;
+                                return (
+                                    <button
+                                        key={id}
+                                        type="button"
+                                        onClick={() => setValue('role', id, { shouldValidate: true })}
+                                        className={`flex flex-col items-center text-center p-3 rounded-xl border transition-all ${
+                                            active
+                                                ? 'bg-primary text-on-primary border-primary shadow-sm'
+                                                : 'bg-surface border-outline-variant text-on-surface-variant hover:border-primary'
+                                        }`}
+                                    >
+                                        <Icon className={`w-5 h-5 mb-1 ${active ? 'text-on-primary' : 'text-primary'}`} />
+                                        <span className="text-xs font-bold">{label}</span>
+                                        <span className={`text-[10px] mt-0.5 ${active ? 'text-on-primary/80' : 'text-outline'}`}>
+                                            {desc}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        {errors.role && <p className="text-error text-xs mt-1 font-semibold">{errors.role.message}</p>}
                     </div>
-                    <input
-                      className={`w-full h-11 pl-10 pr-md bg-surface-container-lowest border rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all font-body-md text-[14px] ${
-                        errors.phone ? 'border-error' : 'border-outline'
-                      }`}
-                      id="reg-phone"
-                      placeholder="10-digit number"
-                      type="tel"
-                      value={form.phone}
-                      onChange={set('phone')}
-                    />
-                  </div>
-                  {errors.phone && <p className="text-error text-[11px] mt-0.5 ml-1 font-semibold">{errors.phone}</p>}
-                </div>
 
-                <div className="hidden md:block"></div>
-              </div>
+                    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label className="text-xs font-bold text-on-surface-variant block mb-1">Username *</label>
+                                <div className="relative flex items-center">
+                                    <User className="w-4 h-4 text-outline absolute left-3 pointer-events-none" />
+                                    <input {...register('username')} placeholder="rahul_tech" className={inputCls(errors.username)} />
+                                </div>
+                                {errors.username && <p className="text-error text-xs mt-1">{errors.username.message}</p>}
+                            </div>
 
-              {/* Row 3: Password & Confirm Password */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="space-y-xs">
-                  <label className="font-label-md text-[13px] text-on-surface-variant ml-xs" htmlFor="reg-password">Password *</label>
-                  <div className="relative flex items-center">
-                    <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
-                      <span className="material-symbols-outlined text-[18px] text-outline">lock</span>
+                            <div>
+                                <label className="text-xs font-bold text-on-surface-variant block mb-1">10-Digit Phone *</label>
+                                <div className="relative flex items-center">
+                                    <Phone className="w-4 h-4 text-outline absolute left-3 pointer-events-none" />
+                                    <input {...register('phone')} placeholder="9876543210" className={inputCls(errors.phone)} />
+                                </div>
+                                {errors.phone && <p className="text-error text-xs mt-1">{errors.phone.message}</p>}
+                            </div>
+                        </div>
+
+                        <div>
+                            <label className="text-xs font-bold text-on-surface-variant block mb-1">Email Address *</label>
+                            <div className="relative flex items-center">
+                                <Mail className="w-4 h-4 text-outline absolute left-3 pointer-events-none" />
+                                <input {...register('email')} type="email" placeholder="you@example.com" className={inputCls(errors.email)} />
+                            </div>
+                            {errors.email && <p className="text-error text-xs mt-1">{errors.email.message}</p>}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label className="text-xs font-bold text-on-surface-variant block mb-1">Password *</label>
+                                <div className="relative flex items-center">
+                                    <Lock className="w-4 h-4 text-outline absolute left-3 pointer-events-none" />
+                                    <input
+                                        {...register('password')}
+                                        type={showPass ? 'text' : 'password'}
+                                        placeholder="Min 8 characters"
+                                        className={`${inputCls(errors.password)} pr-10`}
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPass((p) => !p)}
+                                        className="absolute right-3 text-outline"
+                                    >
+                                        {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                    </button>
+                                </div>
+                                {errors.password && <p className="text-error text-xs mt-1">{errors.password.message}</p>}
+                            </div>
+
+                            <div>
+                                <label className="text-xs font-bold text-on-surface-variant block mb-1">Confirm Password *</label>
+                                <div className="relative flex items-center">
+                                    <Lock className="w-4 h-4 text-outline absolute left-3 pointer-events-none" />
+                                    <input
+                                        {...register('confirmPassword')}
+                                        type={showConfirm ? 'text' : 'password'}
+                                        placeholder="Repeat password"
+                                        className={`${inputCls(errors.confirmPassword)} pr-10`}
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowConfirm((p) => !p)}
+                                        className="absolute right-3 text-outline"
+                                    >
+                                        {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                    </button>
+                                </div>
+                                {errors.confirmPassword && (
+                                    <p className="text-error text-xs mt-1">{errors.confirmPassword.message}</p>
+                                )}
+                            </div>
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={isSubmitting}
+                            className="w-full h-11 bg-primary text-on-primary font-bold rounded-lg shadow-sm hover:bg-primary-container active:scale-95 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                        >
+                            {isSubmitting ? (
+                                <div className="animate-spin rounded-full h-5 w-5 border-2 border-on-primary border-t-transparent" />
+                            ) : (
+                                <>
+                                    <UserCheck className="w-4 h-4" />
+                                    <span>Establish Workstation</span>
+                                </>
+                            )}
+                        </button>
+                    </form>
+
+                    <div className="mt-4 pt-3 border-t border-outline-variant text-center text-xs text-on-surface-variant">
+                        Already registered?{' '}
+                        <Link to="/login" className="text-primary font-bold hover:underline">
+                            Log in here
+                        </Link>
                     </div>
-                    <input
-                      className={`w-full h-11 pl-10 pr-10 bg-surface-container-lowest border rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all font-body-md text-[14px] ${
-                        errors.password ? 'border-error' : 'border-outline'
-                      }`}
-                      id="reg-password"
-                      placeholder="Min 8 characters"
-                      type={showPass ? 'text' : 'password'}
-                      value={form.password}
-                      onChange={set('password')}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPass(!showPass)}
-                      className="absolute inset-y-0 right-0 flex items-center pr-3 text-outline hover:text-on-background"
-                    >
-                      <span className="material-symbols-outlined text-[18px]">
-                        {showPass ? 'visibility_off' : 'visibility'}
-                      </span>
-                    </button>
-                  </div>
-                  {errors.password && <p className="text-error text-[11px] mt-0.5 ml-1 font-semibold">{errors.password}</p>}
                 </div>
-
-                <div className="space-y-xs">
-                  <label className="font-label-md text-[13px] text-on-surface-variant ml-xs" htmlFor="reg-confirm">Confirm Password *</label>
-                  <div className="relative flex items-center">
-                    <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
-                      <span className="material-symbols-outlined text-[18px] text-outline">lock</span>
-                    </div>
-                    <input
-                      className={`w-full h-11 pl-10 pr-10 bg-surface-container-lowest border rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all font-body-md text-[14px] ${
-                        errors.confirmPassword ? 'border-error' : 'border-outline'
-                      }`}
-                      id="reg-confirm"
-                      placeholder="Repeat password"
-                      type={showConfirm ? 'text' : 'password'}
-                      value={form.confirmPassword}
-                      onChange={set('confirmPassword')}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirm(!showConfirm)}
-                      className="absolute inset-y-0 right-0 flex items-center pr-3 text-outline hover:text-on-background"
-                    >
-                      <span className="material-symbols-outlined text-[18px]">
-                        {showConfirm ? 'visibility_off' : 'visibility'}
-                      </span>
-                    </button>
-                  </div>
-                  {errors.confirmPassword && <p className="text-error text-[11px] mt-0.5 ml-1 font-semibold">{errors.confirmPassword}</p>}
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="pt-4 flex flex-col space-y-md">
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full h-touch-target bg-primary text-on-primary font-bold rounded-lg shadow-sm hover:bg-primary-container active:scale-95 transition-all duration-150 flex items-center justify-center gap-sm disabled:opacity-50"
-                >
-                  {loading ? (
-                    <div className="animate-spin rounded-full h-5 w-5 border-2 border-on-primary border-t-transparent" />
-                  ) : (
-                    <>
-                      <span>Establish Workstation</span>
-                      <span className="material-symbols-outlined text-[18px]">how_to_reg</span>
-                    </>
-                  )}
-                </button>
-
-                <div className="flex items-center justify-center pt-2">
-                  <p className="font-label-sm text-label-sm text-on-surface-variant">
-                    Already registered?{' '}
-                    <Link to="/login" className="text-primary font-bold hover:underline">Log in here</Link>
-                  </p>
-                </div>
-              </div>
-
-            </form>
-          </div>
-
-        </main>
-        {/* Accent bar */}
-        <div className="fixed bottom-0 left-0 w-full h-1 bg-primary"></div>
-      </div>
-    </>
-  );
+            </main>
+            <div className="fixed bottom-0 left-0 w-full h-1 bg-primary" />
+        </div>
+    );
 }

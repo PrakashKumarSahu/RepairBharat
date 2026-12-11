@@ -1,26 +1,23 @@
-import { Modal } from "../ui/Modal";
+import { useEffect } from 'react';
+import { useForm } from 'react-hook-form';
+import { CheckCircle2 } from 'lucide-react';
+import { Modal } from '../ui/Modal';
 
 /**
- * Stage transition modal — prompts for notes before moving a ticket to a new stage.
- *
- * @param {boolean}  open
- * @param {Function} onClose
- * @param {string}   stageCode       - Target stage code
- * @param {Array}    stages           - Stages list from API
- * @param {string}   notesInput
- * @param {Function} onNotesChange
- * @param {Function} onSubmit        - Called with (e) on form submit
+ * StageTransitionModal — prompts for optional notes before moving a ticket to a new stage.
  */
-export function StageTransitionModal({
-    open,
-    onClose,
-    stageCode,
-    stages,
-    notesInput,
-    onNotesChange,
-    onSubmit,
-}) {
+export function StageTransitionModal({ open, onClose, stageCode, stages = [], onSubmit }) {
     const stageObj = stages.find((s) => s.code === stageCode);
+    const {
+        register,
+        handleSubmit,
+        reset,
+        formState: { isSubmitting },
+    } = useForm({ defaultValues: { notes: '' } });
+
+    useEffect(() => {
+        if (!open) reset({ notes: '' });
+    }, [open, reset]);
 
     return (
         <Modal
@@ -28,9 +25,9 @@ export function StageTransitionModal({
             onClose={onClose}
             title={`Transition to: ${stageObj?.name ?? stageCode}`}
         >
-            <form onSubmit={onSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit((vals) => onSubmit(vals.notes))} className="space-y-4">
                 <p className="text-sm text-on-surface-variant font-medium">
-                    Add transition notes for this pipeline milestone. These are visible to shop owner and technician.
+                    Add transition notes for this pipeline milestone. These update the live customer timeline.
                 </p>
 
                 <div className="space-y-1.5">
@@ -39,20 +36,20 @@ export function StageTransitionModal({
                     </label>
                     <textarea
                         id="stage-notes-input"
-                        value={notesInput}
-                        onChange={(e) => onNotesChange(e.target.value)}
-                        rows="4"
-                        placeholder={`e.g. Device transitioned to ${stageObj?.name ?? "next stage"}. Parts inspected, no liquid damage.`}
-                        className="w-full border border-outline rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm p-3 bg-surface outline-none"
+                        rows={4}
+                        {...register('notes')}
+                        placeholder={`e.g. Device transitioned to ${stageObj?.name ?? 'next stage'}. Parts inspected.`}
+                        className="w-full border border-outline-variant rounded-lg focus:ring-2 focus:ring-primary text-sm p-3 bg-surface outline-none"
                     />
                 </div>
 
                 <button
                     type="submit"
-                    className="w-full h-11 bg-primary text-on-primary rounded-lg font-bold active:scale-95 transition-all flex items-center justify-center gap-1.5 text-sm shadow"
+                    disabled={isSubmitting}
+                    className="w-full h-11 bg-primary text-on-primary rounded-lg font-bold active:scale-95 transition-all flex items-center justify-center gap-2 text-sm shadow disabled:opacity-50"
                 >
-                    <span className="material-symbols-outlined text-[18px]">check_circle</span>
-                    <span>Confirm Stage Transition</span>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{isSubmitting ? 'Updating...' : 'Confirm Stage Transition'}</span>
                 </button>
             </form>
         </Modal>

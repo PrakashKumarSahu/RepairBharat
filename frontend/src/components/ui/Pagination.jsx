@@ -1,9 +1,7 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+
 /**
- * Pagination — renders previous / page numbers / next controls.
- *
- * @param {number}   currentPage
- * @param {number}   totalPages
- * @param {Function} onPageChange  - called with new page number
+ * Pagination — renders previous / windowed page numbers / next controls.
  */
 export function Pagination({ currentPage, totalPages, onPageChange }) {
     if (totalPages <= 1) return null;
@@ -18,12 +16,13 @@ export function Pagination({ currentPage, totalPages, onPageChange }) {
     return (
         <div className="flex items-center justify-center gap-1 mt-4 flex-wrap">
             <button
+                type="button"
                 onClick={() => onPageChange(currentPage - 1)}
                 disabled={currentPage === 1}
                 className="h-9 w-9 flex items-center justify-center rounded-lg border border-outline-variant text-on-surface-variant disabled:opacity-40 hover:bg-surface-container transition-colors"
                 aria-label="Previous page"
             >
-                <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+                <ChevronLeft className="w-4 h-4" />
             </button>
 
             {left > 1 && (
@@ -33,7 +32,7 @@ export function Pagination({ currentPage, totalPages, onPageChange }) {
                 </>
             )}
 
-            {pages.map(p => (
+            {pages.map((p) => (
                 <PageBtn key={p} page={p} current={currentPage} onClick={onPageChange} />
             ))}
 
@@ -45,12 +44,13 @@ export function Pagination({ currentPage, totalPages, onPageChange }) {
             )}
 
             <button
+                type="button"
                 onClick={() => onPageChange(currentPage + 1)}
                 disabled={currentPage === totalPages}
                 className="h-9 w-9 flex items-center justify-center rounded-lg border border-outline-variant text-on-surface-variant disabled:opacity-40 hover:bg-surface-container transition-colors"
                 aria-label="Next page"
             >
-                <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+                <ChevronRight className="w-4 h-4" />
             </button>
         </div>
     );
@@ -59,6 +59,7 @@ export function Pagination({ currentPage, totalPages, onPageChange }) {
 function PageBtn({ page, current, onClick }) {
     return (
         <button
+            type="button"
             onClick={() => onClick(page)}
             className={`h-9 w-9 flex items-center justify-center rounded-lg text-sm font-semibold transition-colors ${
                 page === current
