@@ -21,12 +21,9 @@ def seed():
     
     # 0. Clear existing data in exact dependency order to allow re-seeding cleanly
     try:
-        from workshop.models import RepairTicket, Branch as OldBranch
         GSTInvoice.objects.all().delete()
         InventoryItem.objects.all().delete()
         RepairOrder.objects.all().delete()
-        RepairTicket.objects.all().delete()
-        OldBranch.objects.all().delete()
     except Exception:
         pass
 

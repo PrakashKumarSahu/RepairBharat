@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import importlib.util
 import os
 from pathlib import Path
 from datetime import timedelta
@@ -58,11 +59,13 @@ INSTALLED_APPS = [
     'analytics',
 ]
 
+_HAS_WHITENOISE = importlib.util.find_spec('whitenoise') is not None
+
 MIDDLEWARE = [
     # CorsMiddleware must be as high as possible, before any middleware that can generate responses
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
-    'whitenoise.middleware.WhiteNoiseMiddleware',
+    *(['whitenoise.middleware.WhiteNoiseMiddleware'] if _HAS_WHITENOISE else []),
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -158,6 +161,17 @@ REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+        'rest_framework.throttling.ScopedRateThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': '60/minute',
+        'user': '300/minute',
+        'public_track': '30/minute',
+        'auth': '20/minute',
+    },
 }
 
 SPECTACULAR_SETTINGS = {
@@ -175,24 +189,41 @@ SIMPLE_JWT = {
 # CORS: allow_all_origins cannot coexist with allow_credentials (browser will reject).
 # Use an explicit allowlist instead.
 CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://localhost:3000",
-    "http://localhost:8001",
-    "https://quikx.live",
-    "https://www.quikx.live",
+    origin.strip()
+    for origin in os.getenv(
+        "DJANGO_CORS_ALLOWED_ORIGINS",
+        "http://localhost:5173,http://localhost:3000,http://localhost:8001,https://quikx.live,https://www.quikx.live",
+    ).split(",")
+    if origin.strip()
 ]
 CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_CREDENTIALS = True
+
+# Proxy & security settings for TLS reverse proxies in production
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+if not DEBUG:
+    SESSION_COOKIE_SECURE = os.getenv("SECURE_COOKIES", "False") == "True"
+    CSRF_COOKIE_SECURE = os.getenv("SECURE_COOKIES", "False") == "True"
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+
 AUTH_USER_MODEL = 'accounts.CustomUser'
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
-    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+    "staticfiles": {
+        "BACKEND": (
+            "whitenoise.storage.CompressedManifestStaticFilesStorage"
+            if _HAS_WHITENOISE
+            else "django.contrib.staticfiles.storage.StaticFilesStorage"
+        )
+    },
 }
 
 # Printable GST Invoices & B2B Billing configuration
+REPAIRBHARAT_PORTAL_URL = os.getenv('REPAIRBHARAT_PORTAL_URL', 'http://localhost:8001')
+GOOGLE_PLACES_API_KEY = os.getenv('GOOGLE_PLACES_API_KEY', '')
 
 # Fast2SMS integration (set via environment variable in production)
 FAST2SMS_API_KEY = os.environ.get('FAST2SMS_API_KEY', '')

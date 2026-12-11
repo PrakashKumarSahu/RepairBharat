@@ -1,6 +1,31 @@
 from rest_framework import permissions
 
 
+def get_tech_profile(user):
+    """Return the canonical providers.Technician profile for a user, or None."""
+    return getattr(user, "technician_profile_new", None)
+
+
+def is_tech_linked_to_branch(tech_profile, branch):
+    """Return True if technician is assigned to the branch or its owning shop."""
+    if not tech_profile or not branch:
+        return False
+    if tech_profile.branch_id and tech_profile.branch_id == branch.id:
+        return True
+    if tech_profile.shop_id and branch.organization and branch.organization.owner_id == tech_profile.shop_id:
+        return True
+    return False
+
+
+def get_invoice_branch(invoice):
+    """Resolve the owning Branch for both ticket-linked and manual standalone invoices."""
+    if invoice.branch:
+        return invoice.branch
+    if invoice.ticket and invoice.ticket.branch:
+        return invoice.ticket.branch
+    return None
+
+
 class IsShopOwner(permissions.BasePermission):
     """Allow access only to users with the 'shop_owner' role."""
     message = "Only shop owners can perform this action."
@@ -37,72 +62,72 @@ class IsShopOwnerOrTechnician(permissions.BasePermission):
 
 
 class IsOwnerOfInvoice(permissions.BasePermission):
-    """Object-level: allow safe methods to all authenticated users,
-    but restrict writes to the shop owner who owns the invoice's branch."""
+    """Object-level permission for ticket-linked and standalone manual invoices."""
 
     def has_object_permission(self, request, view, obj):
-        if request.method in permissions.SAFE_METHODS:
-            user = request.user
-            # Customers may only read their own invoices
-            if user.role == "customer":
-                return obj.ticket and obj.ticket.customer == user
-            # Shop owners may read invoices belonging to their orgs
-            if user.role == "shop_owner":
-                return (
-                    obj.ticket
-                    and obj.ticket.branch.organization.owner.user == user
-                )
-            # Technicians assigned to the ticket may read
-            if user.role == "technician":
-                tech_profile = getattr(user, "technician_profile_new", None)
-                return (
-                    tech_profile
-                    and obj.ticket
-                    and obj.ticket.assigned_technician == tech_profile
-                )
-            return False
-        # Write operations (PUT, PATCH, DELETE) — shop owner only
         user = request.user
-        if user.role != "shop_owner":
+        branch = get_invoice_branch(obj)
+
+        if request.method in permissions.SAFE_METHODS:
+            if user.role == "customer":
+                return bool(obj.ticket and obj.ticket.customer_id == user.id)
+            if user.role == "shop_owner":
+                return bool(
+                    (branch and branch.organization.owner.user_id == user.id)
+                    or obj.created_by_id == user.id
+                )
+            if user.role == "technician":
+                tech_profile = get_tech_profile(user)
+                return bool(
+                    obj.created_by_id == user.id
+                    or (obj.ticket and tech_profile and obj.ticket.assigned_technician_id == tech_profile.id)
+                    or is_tech_linked_to_branch(tech_profile, branch)
+                )
             return False
-        return (
-            obj.ticket
-            and obj.ticket.branch.organization.owner.user == user
-        )
+
+        # Writes (PUT/PATCH/DELETE) — owning shop owner (or linked tech for non-DELETE)
+        if user.role == "shop_owner":
+            return bool(
+                (branch and branch.organization.owner.user_id == user.id)
+                or obj.created_by_id == user.id
+            )
+        if user.role == "technician" and request.method != "DELETE":
+            tech_profile = get_tech_profile(user)
+            return bool(obj.created_by_id == user.id or is_tech_linked_to_branch(tech_profile, branch))
+        return False
 
 
 class IsOwnerOfRepairOrder(permissions.BasePermission):
-    """Object-level: allow writes on repair orders only to the branch's shop owner."""
+    """Object-level: customers read own tickets; linked techs update; shop owners have full control."""
 
     def has_object_permission(self, request, view, obj):
         user = request.user
         if request.method in permissions.SAFE_METHODS:
             if user.role == "customer":
-                return obj.customer == user
+                return obj.customer_id == user.id
             if user.role == "shop_owner":
-                return obj.branch.organization.owner.user == user
+                return obj.branch.organization.owner.user_id == user.id
             if user.role == "technician":
-                tech_profile = getattr(user, "technician_profile_new", None)
+                tech_profile = get_tech_profile(user)
                 if not tech_profile:
                     return False
-                from django.db.models import Q
                 return (
-                    obj.assigned_technician == tech_profile
-                    or (tech_profile.branch and obj.branch == tech_profile.branch)
-                    or (tech_profile.shop and obj.branch.organization.owner == tech_profile.shop)
+                    obj.assigned_technician_id == tech_profile.id
+                    or is_tech_linked_to_branch(tech_profile, obj.branch)
                 )
             return False
-        # Writes — shop owners and their assigned technicians
+
         if user.role == "shop_owner":
-            return obj.branch.organization.owner.user == user
-        if user.role == "technician":
-            tech_profile = getattr(user, "technician_profile_new", None)
+            return obj.branch.organization.owner.user_id == user.id
+
+        # Technicians may update workflow stage/notes/diagnostics, never DELETE orders
+        if user.role == "technician" and request.method != "DELETE":
+            tech_profile = get_tech_profile(user)
             if not tech_profile:
                 return False
             return (
-                obj.assigned_technician == tech_profile
-                or (tech_profile.branch and obj.branch == tech_profile.branch)
-                or (tech_profile.shop and obj.branch.organization.owner == tech_profile.shop)
+                obj.assigned_technician_id == tech_profile.id
+                or is_tech_linked_to_branch(tech_profile, obj.branch)
             )
         return False
 
@@ -114,25 +139,36 @@ class IsOwnerOfInventoryItem(permissions.BasePermission):
         user = request.user
         if request.method in permissions.SAFE_METHODS:
             if user.role == "shop_owner":
-                return obj.branch.organization.owner.user == user
+                return obj.branch.organization.owner.user_id == user.id
             if user.role == "technician":
-                tech_profile = getattr(user, "technician_profile_new", None)
-                return tech_profile and tech_profile.shop == obj.branch.organization.owner
+                tech_profile = get_tech_profile(user)
+                return is_tech_linked_to_branch(tech_profile, obj.branch)
             return False
-        # Writes — shop owner only
         if user.role != "shop_owner":
             return False
-        return obj.branch.organization.owner.user == user
+        return obj.branch.organization.owner.user_id == user.id
 
 
 class IsOwnerOfTechnicianRecord(permissions.BasePermission):
-    """Object-level: allow technician to update own record, or shop owner to update their technicians."""
+    """Object-level: technicians read own record; only owning shop owners manage verification/assignment."""
 
     def has_object_permission(self, request, view, obj):
         user = request.user
-        if user.role == "technician":
-            return obj.user == user
+        if request.method in permissions.SAFE_METHODS and user.role == "technician":
+            return obj.user_id == user.id
         if user.role == "shop_owner":
             shop_profile = getattr(user, "shop_owner_profile", None)
-            return shop_profile and obj.shop == shop_profile
+            return bool(shop_profile and obj.shop_id == shop_profile.id)
         return False
+
+
+class IsOwnerOfOrganizationEntity(permissions.BasePermission):
+    """Object-level permission for Organization and Branch detail endpoints."""
+
+    def has_object_permission(self, request, view, obj):
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        if request.user.role != "shop_owner":
+            return False
+        owner = getattr(obj, "owner", None) or getattr(getattr(obj, "organization", None), "owner", None)
+        return bool(owner and owner.user_id == request.user.id)

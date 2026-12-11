@@ -1,5 +1,7 @@
 import uuid
 from django.db import models
+from accounts.models import CustomUser
+from organizations.models import Branch
 from repairs.models import RepairOrder
 
 
@@ -21,6 +23,20 @@ class GSTInvoice(models.Model):
         blank=True,
         related_name="invoice"
     )
+    branch = models.ForeignKey(
+        Branch,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="invoices",
+    )
+    created_by = models.ForeignKey(
+        CustomUser,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_invoices",
+    )
     invoice_number = models.CharField(max_length=50, unique=True, editable=False)
     labor_charges = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
     labor_gst_rate = models.DecimalField(max_digits=5, decimal_places=2, default=18.00)
@@ -38,9 +54,9 @@ class GSTInvoice(models.Model):
         choices=PaymentMethods.choices,
         default=PaymentMethods.UPI
     )
-    
+
     # GST Compliant Physical Billing Fields
-    shop_gstin = models.CharField(max_length=15, default="27AAAAA1111A1Z1")
+    shop_gstin = models.CharField(max_length=15, blank=True, default="")
     customer_gstin = models.CharField(max_length=15, blank=True, null=True)
     billing_address = models.TextField(blank=True, null=True)
     manual_items = models.TextField(blank=True, null=True, default="[]")

@@ -10,9 +10,16 @@ class TimeStampedModel(models.Model):
 
 
 class ActivityLog(models.Model):
-    """Audit trail — records user actions on key resources."""
+    """Audit trail — records tenant-scoped user actions on key resources."""
     user = models.ForeignKey(
         'accounts.CustomUser',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='activity_logs',
+    )
+    organization = models.ForeignKey(
+        'organizations.Organization',
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
@@ -30,4 +37,3 @@ class ActivityLog(models.Model):
 
     def __str__(self):
         return f'{self.action} by {self.user} on {self.resource_type}#{self.resource_id}'
-

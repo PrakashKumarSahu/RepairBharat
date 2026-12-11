@@ -83,3 +83,27 @@ class RepairOrderHistory(TimeStampedModel):
 
     def __str__(self):
         return f"{self.repair_order.ticket_number} - {self.stage.name} - {self.updated_by.username if self.updated_by else 'System'}"
+
+
+class RepairReview(TimeStampedModel):
+    """Customer rating & review for a completed/delivered repair order."""
+    repair_order = models.OneToOneField(
+        RepairOrder,
+        on_delete=models.CASCADE,
+        related_name="review",
+    )
+    customer = models.ForeignKey(
+        CustomUser,
+        on_delete=models.CASCADE,
+        related_name="repair_reviews",
+    )
+    branch = models.ForeignKey(
+        Branch,
+        on_delete=models.CASCADE,
+        related_name="reviews",
+    )
+    rating = models.PositiveSmallIntegerField()
+    comment = models.TextField(blank=True)
+
+    def __str__(self):
+        return f"{self.repair_order.ticket_number} — {self.rating}/5"
